@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { execSync } from "node:child_process";
 import { mkdirSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import type { Subprocess } from "bun";
 import type { SessionStore } from "./session-store.js";
@@ -83,6 +84,60 @@ export class CliLauncher {
 
   constructor(port: number) {
     this.port = port;
+  }
+
+  /**
+   * Resolve Claude Code CLI binary path.
+   * Tries `which claude` first; if that fails (e.g. claude is only an alias in non-interactive shell),
+   * falls back to ~/.claude/local/claude.
+   */
+  static resolveClaudeBinary(customPath?: string): string | null {
+    if (customPath?.startsWith("/")) return customPath;
+    if (customPath) {
+      try {
+        const resolved = execSync(`which ${customPath}`, { encoding: "utf-8" }).trim();
+        const path = resolved.split(/:\s*aliased to\s*/).pop()?.trim() ?? resolved;
+        if (path.startsWith("/")) return path;
+      } catch {}
+      return null;
+    }
+    try {
+      const out = execSync("which claude", { encoding: "utf-8" }).trim();
+      const path = out.split(/:\s*aliased to\s*/).pop()?.trim() ?? out;
+      if (path.startsWith("/")) return path;
+    } catch {}
+    const fallback = join(homedir(), ".claude", "local", "claude");
+    return existsSync(fallback) ? fallback : null;
+  }
+
+  /**
+   * Resolve Codex CLI binary path.
+   * Tries `which codex` first; if that fails, falls back to common install paths:
+   * - /opt/homebrew/bin/codex (Homebrew on Apple Silicon)
+   * - /usr/local/bin/codex (Homebrew on Intel)
+   * - ~/.codex/local/codex (manual install, similar to Claude)
+   */
+  static resolveCodexBinary(customPath?: string): string | null {
+    if (customPath?.startsWith("/")) return customPath;
+    if (customPath) {
+      try {
+        const resolved = execSync(`which ${customPath}`, { encoding: "utf-8" }).trim();
+        const path = resolved.split(/:\s*aliased to\s*/).pop()?.trim() ?? resolved;
+        if (path.startsWith("/")) return path;
+      } catch {}
+      return null;
+    }
+    try {
+      const out = execSync("which codex", { encoding: "utf-8" }).trim();
+      const path = out.split(/:\s*aliased to\s*/).pop()?.trim() ?? out;
+      if (path.startsWith("/")) return path;
+    } catch {}
+    const fallbacks = [
+      "/opt/homebrew/bin/codex",
+      "/usr/local/bin/codex",
+      join(homedir(), ".codex", "local", "codex"),
+    ];
+    return fallbacks.find((p) => existsSync(p)) ?? null;
   }
 
   /** Register a callback for when a CodexAdapter is created (WsBridge needs to attach it). */
@@ -235,13 +290,10 @@ export class CliLauncher {
 
   private spawnCLI(sessionId: string, info: SdkSessionInfo, options: LaunchOptions & { resumeSessionId?: string }): void {
     let binary = options.claudeBinary || "claude";
-    if (!binary.startsWith("/")) {
-      try {
-        binary = execSync(`which ${binary}`, { encoding: "utf-8" }).trim();
-      } catch {
-        // fall through, hope it's in PATH
-      }
-    }
+    const resolved = CliLauncher.resolveClaudeBinary(
+      binary.startsWith("/") ? binary : (options.claudeBinary ?? undefined),
+    );
+    if (resolved) binary = resolved;
 
     const sdkUrl = `ws://localhost:${this.port}/ws/cli/${sessionId}`;
 
@@ -333,13 +385,10 @@ export class CliLauncher {
    */
   private spawnCodex(sessionId: string, info: SdkSessionInfo, options: LaunchOptions): void {
     let binary = options.codexBinary || "codex";
-    if (!binary.startsWith("/")) {
-      try {
-        binary = execSync(`which ${binary}`, { encoding: "utf-8" }).trim();
-      } catch {
-        // fall through, hope it's in PATH
-      }
-    }
+    const resolved = CliLauncher.resolveCodexBinary(
+      binary.startsWith("/") ? binary : (options.codexBinary ?? undefined),
+    );
+    if (resolved) binary = resolved;
 
     const args: string[] = ["app-server"];
     const internetEnabled = options.codexInternetAccess === true;

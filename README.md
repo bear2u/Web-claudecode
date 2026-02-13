@@ -66,6 +66,16 @@ bun run dev       # backend + Vite HMR on :5174
 
 Production: `bun run build && bun run start` serves everything on `:3456`.
 
+### Optional: Token auth
+
+To require authentication, create `web/.env` with:
+
+```
+VIBE_AUTH_TOKEN=your-secret-token
+```
+
+Then visit `http://localhost:5174?token=your-secret-token` once; after that, a cookie is set and you can access without the token.
+
 ## Tech stack
 
 Bun runtime, Hono server, React 19, Zustand, Tailwind v4, Vite.

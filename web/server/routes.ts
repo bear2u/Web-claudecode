@@ -4,7 +4,7 @@ import { readdir, readFile, writeFile, stat } from "node:fs/promises";
 import { resolve, join, dirname } from "node:path";
 import { homedir } from "node:os";
 import { existsSync, readFileSync } from "node:fs";
-import type { CliLauncher } from "./cli-launcher.js";
+import { CliLauncher } from "./cli-launcher.js";
 import type { WsBridge } from "./ws-bridge.js";
 import type { SessionStore } from "./session-store.js";
 import type { WorktreeTracker } from "./worktree-tracker.js";
@@ -12,6 +12,7 @@ import * as envManager from "./env-manager.js";
 import * as gitUtils from "./git-utils.js";
 import * as sessionNames from "./session-names.js";
 import { getUsageLimits } from "./usage-limits.js";
+import * as auth from "./auth.js";
 
 export function createRoutes(
   launcher: CliLauncher,
@@ -20,6 +21,39 @@ export function createRoutes(
   worktreeTracker: WorktreeTracker,
 ) {
   const api = new Hono();
+
+  // ─── Auth (no auth middleware; validate uses token from body) ───────
+
+  api.post("/auth/validate", async (c) => {
+    const body = await c.req.json().catch(() => ({}));
+    const token = (body.token as string) || "";
+    if (!auth.validateToken(token)) {
+      return c.json({ ok: false, error: "Invalid token" }, 401);
+    }
+    const res = c.json({ ok: true });
+    res.headers.set("Set-Cookie", auth.makeAuthCookie(token));
+    return res;
+  });
+
+  api.get("/auth/check", async (c) => {
+    if (!auth.isAuthEnabled()) return c.json({ ok: true });
+    const cookieHeader = c.req.header("Cookie");
+    const token = auth.getTokenFromCookie(cookieHeader || null);
+    if (!auth.validateToken(token)) {
+      return c.json({ ok: false, error: "Unauthorized" }, 401);
+    }
+    return c.json({ ok: true });
+  });
+
+  // ─── Auth middleware (skip /auth/validate which uses token from body) ─
+
+  api.use("*", async (c, next) => {
+    if (!auth.isAuthEnabled()) return next();
+    if (c.req.path === "/auth/validate") return next(); // token from body
+    const err = auth.checkAuth(c.req.raw);
+    if (err) return err;
+    return next();
+  });
 
   // ─── SDK Sessions (--sdk-url) ─────────────────────────────────────
 
@@ -229,20 +263,13 @@ export function createRoutes(
   api.get("/backends", (c) => {
     const backends: Array<{ id: string; name: string; available: boolean }> = [];
 
-    // Check Claude Code
-    let claudeAvailable = false;
-    try {
-      execSync("which claude", { encoding: "utf-8", timeout: 3000 });
-      claudeAvailable = true;
-    } catch {}
+    // Check Claude Code (which may fail in non-interactive shell when claude is alias-only;
+    // fallback: ~/.claude/local/claude)
+    const claudeAvailable = CliLauncher.resolveClaudeBinary() !== null;
     backends.push({ id: "claude", name: "Claude Code", available: claudeAvailable });
 
-    // Check Codex
-    let codexAvailable = false;
-    try {
-      execSync("which codex", { encoding: "utf-8", timeout: 3000 });
-      codexAvailable = true;
-    } catch {}
+    // Check Codex (which may fail when codex is alias-only; fallback: common install paths)
+    const codexAvailable = CliLauncher.resolveCodexBinary() !== null;
     backends.push({ id: "codex", name: "Codex", available: codexAvailable });
 
     return c.json(backends);

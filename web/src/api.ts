@@ -269,4 +269,9 @@ export const api = {
   getUsageLimits: () => get<UsageLimits>("/usage-limits"),
   getSessionUsageLimits: (sessionId: string) =>
     get<UsageLimits>(`/sessions/${encodeURIComponent(sessionId)}/usage-limits`),
+
+  // Auth (cookie is sent automatically for same-origin)
+  validateToken: (token: string) =>
+    post<{ ok: boolean }>("/auth/validate", { token }),
+  checkAuth: () => get<{ ok: boolean }>("/auth/check"),
 };

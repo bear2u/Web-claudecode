@@ -15,6 +15,8 @@ cd web && bun install && bun run dev
 # Or from repo root
 make dev
 
+# Optional: token auth — create web/.env with VIBE_AUTH_TOKEN=xxx
+
 # Type checking
 cd web && bun run typecheck
 
@@ -82,7 +84,9 @@ Browser (React) ←→ WebSocket ←→ Hono Server (Bun) ←→ WebSocket (NDJS
 
 The CLI uses NDJSON (newline-delimited JSON). Key message types from CLI: `system` (init/status), `assistant`, `result`, `stream_event`, `control_request`, `tool_progress`, `tool_use_summary`, `keep_alive`. Messages to CLI: `user`, `control_response`, `control_request` (for interrupt/set_model/set_permission_mode).
 
-Full protocol documentation is in `WEBSOCKET_PROTOCOL_REVERSED.md`.
+Full protocol documentation:
+- `WEBSOCKET_PROTOCOL_REVERSED.md` — Claude Code WebSocket NDJSON 상세
+- `docs/COMMUNICATION_PROTOCOL.md` — Claude & Codex 통신 방식 종합 정리
 
 ### Session Lifecycle
 
